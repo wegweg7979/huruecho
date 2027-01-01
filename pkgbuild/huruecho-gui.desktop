@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=huruecho
+GenericName=Tape Echo
+Comment=Space Echo-style tape echo with spring reverb (LADSPA + PipeWire)
+Exec=huruecho-gui
+Icon=huruecho-gui
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupWMClass=huruecho-gui
+Keywords=echo;tape;delay;spring;pipewire;ladspa;audio;

@@ -146,15 +146,57 @@ live parameters. The LADSPA surface is just Input L/R, Output L/R, Bypass.
 
 ## Window
 
-The Qt6/QML window is built separately (a later task) against the public
-C API in `src/huruecho_dsp.h` / `src/huruecho_shared.h`; it will append
-its section here. Until then the C side (LADSPA, CLI, chain) is complete
-and verified without it.
+`huruecho-gui` is a Qt6/QML window over the same C core (built with
+CMake, see below): it edits the preset, writes it to the shared file the
+LADSPA plugin reads live, and shows the spectrum/levels the plugin
+publishes back.
+
+![huruecho window](docs/screenshot.png)
+
+- **Header**: preset ◀ name ▶ (name opens the preset popup; the arrows
+  step through `presets/` merged with `~/.config/huruecho/presets/`), undo
+  ↶ / redo ↷, reset, and the RE-201 **mode strip** — 12 buttons for modes
+  1–12 (the accent button is the current head combination).
+- **Canvas**: the live output spectrum (log frequency) over a
+  tape-transport diagram — a record head at the left, the three playback
+  heads placed proportionally to their delays (H1/H2/H3 with ms labels,
+  lit in accent when the mode enables them), and the spring-tank zigzag
+  on the right, lit yellow when the mode routes reverb. The current mode
+  name and head times head the diagram.
+- **Knobs** (drag or wheel): Repeat Rate, Intensity, Bass, Treble, Echo
+  Vol, Reverb Vol, Wow, Drive (all 0–100 %) and In/Out (−24…+24 dB).
+  Intensity drives the feedback toward self-oscillation (~0.89+).
+  Edits are undoable, clear the preset name, and persist to
+  `~/.local/state/huruecho/last.echo` (`$XDG_STATE_HOME/huruecho/`),
+  which the next window start reloads.
+- **Footer**: `in`/`out` device pickers (in starts with *System audio
+  (huruecho.sink)*) and a refresh button, then the chain toggle, the
+  true-bypass button while the chain is on, a chain-live dot, in/out
+  levels and the status line. While a hururack slot owns this echo
+  (`hururack --slot-of huruecho_tape_echo`), the pickers lock and dim
+  and the rack hint takes their place — routing is then set in hururack.
+
+```bash
+bash bin/gui-test              # build in the Qt image, ctest, offscreen render
+huruecho-gui                   # the window (a second launch raises the first)
+huruecho-gui --status          # one line: preset · mode · chain live/idle · shared path
+huruecho-gui --demo --shot out.png   # offscreen render with seeded state
+huruecho-gui --help | --version
+```
+
+`--demo` (with `--shot`) seeds a Space-Echo-flavoured state (mode 11,
+synthetic spectrum, placeholder devices) so the render needs no audio
+session. Presets are the bundled `.echo` files; loading one is also how
+the window gets its values. The window builds separately from the
+Makefile C targets: `bin/gui-build` uses the host Qt6 devel files when
+present, otherwise the `ghcr.io/wegweg7979/hurunagus-hyprland` podman
+image (`HURUECHO_GUI_BUILD_IMAGE` overrides the image).
 
 ## Install and use
 
 ```bash
 make install                 # huruecho, huruecho.so, huruecho-ctl, presets -> ~/.local
+make install-gui             # builds the window, installs huruecho-gui + .desktop + icon
 huruecho-ctl on              # writes 90-huruecho-sink.conf, restarts PipeWire
 huruecho-ctl bypass          # true bypass, no restart (use = back in)
 huruecho-ctl latency 256     # pin the graph quantum live (latency auto releases)
@@ -190,6 +232,8 @@ make check                   # harness + smooth + lifecycle + fs + host check
 ./tools/shared_lifecycle_check        # fresh/round-trip/short/corrupt/backup
 bash bin/chain-check         # emitted config in a private PipeWire host
 bash bin/ctl-check           # huruecho-ctl dry run
+bash bin/gui-test            # Qt6 window: CMake build, ctest (model + QML
+                             # wiring, offscreen), offscreen --demo render
 ```
 
 `bin/ctl-check` exercises the device pickers end to end in its dry-run
@@ -211,6 +255,18 @@ src/huruecho_presets.c      .echo parser/printer, mode table/names, defaults
 src/huruecho_shared.{c,h}   window <-> plugin mmap + spectrum (schema 1)
 src/huruecho_ladspa.c       LADSPA plugin (id 26001, huruecho_tape_echo)
 src/huruecho_cli.c          offline renderer + --emit-conf
+src/gui/echomodel.{h,cpp}   EchoModel: preset + undo, shared-mmap hand-off,
+                             spectrum/level poll, chain/device/rack control
+src/gui/main.cpp            huruecho-gui (window, --status, --shot/--demo)
+src/gui/Main.qml            window layout: header + mode strip, knobs, footer
+src/gui/EchoCanvas.qml      spectrum + tape transport (heads, spring tank)
+src/gui/Knob.qml            rotary knob (drag/wheel, emits edited(v))
+src/gui/theme.{h,cpp}       live Omarchy theme colours/radius/font
+CMakeLists.txt              Qt6 window build (huruecho_gui_core, HuruEcho module)
+tests/gui_tests.cpp         model tests (sandboxes, fake huruecho-ctl/hururack)
+tests/qml_wiring_tests.cpp  offscreen Main.qml wiring (mode strip, pickers, rack lock)
+pkgbuild/                   huruecho-gui.desktop + tape-reel icon
+docs/screenshot.png         offscreen --demo render of the window
 glue/                       shared spectrum/mmap/LADSPA glue (do not edit)
 tools/echo_harness.c        numeric DSP checks
 tools/he_host_check.c       LADSPA wrapper checks
@@ -219,5 +275,5 @@ tools/he_fs_check.c         sample-rate / buffer-bound checks
 tools/shared_lifecycle_check.c  shared-file lifecycle checks
 presets/                    bundled .echo presets
 bin/                        huruecho-ctl, chain-check, ctl-check, echo-check,
-                            gui-build, gui-test (window built separately)
+                            gui-build, gui-test (Qt window build/test)
 ```
