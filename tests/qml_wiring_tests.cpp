@@ -31,6 +31,7 @@ class QmlWiringTests : public QObject
 private slots:
     void initTestCase();
     void modeButtonsSetMode();
+    void chainButtonStaysClickable();
     void devicePickersFollowModel();
     void rackedLocksPickers();
 };
@@ -116,6 +117,67 @@ void QmlWiringTests::modeButtonsSetMode()
     QCOMPARE(eq.mode(), 5);
     QVERIFY(eq.reverbActive());
     QCOMPARE(eq.headsActive(), QVariantList({1, 0, 0}));
+}
+
+// Regression: the footer is a RowLayout and the bypass button appears when the
+// chain turns on. Sizing those buttons with plain width/height left the row
+// un-relaid, so bypass overlapped the chain button and made chain-off
+// unclickable. Assert both the geometry and that chain-off still responds.
+void QmlWiringTests::chainButtonStaysClickable()
+{
+    QTemporaryDir tmp;
+    pinSandbox(tmp);
+    const QString bin = tmp.path() + "/bin";
+    QVERIFY(QDir().mkpath(bin));
+    const QString confDir = tmp.path() + "/config/pipewire/pipewire.conf.d";
+    QVERIFY(QDir().mkpath(confDir));
+    const QString conf = confDir + "/90-huruecho-sink.conf";
+    const QString ctl = writeScript(bin, "huruecho-ctl",
+        QStringLiteral("#!/bin/sh\n"
+                       "case \"$1\" in\n"
+                       "  status)\n"
+                       "    echo \"conf:     $(if [ -f '%1' ]; then echo '%1'; else echo '(none)'; fi)\"\n"
+                       "    echo 'target:   dryrun.sink'\n"
+                       "    echo 'input:    system'\n"
+                       "    echo 'bypassed: no'\n"
+                       "    ;;\n"
+                       "  on)  echo 'chain enabled' > '%1'; echo 'huruecho chain enabled (target: dryrun.sink)' ;;\n"
+                       "  off) rm -f '%1'; echo 'removed huruecho config' ;;\n"
+                       "  sources|sinks) exit 0 ;;\n"
+                       "esac\n").arg(conf));
+    QVERIFY(!ctl.isEmpty());
+    qputenv("HURUECHO_CTL", ctl.toUtf8());
+
+    EchoModel eq;
+    Theme theme(QStringLiteral("/nonexistent"));
+    QQmlApplicationEngine engine;
+    QQuickWindow *window = nullptr;
+    QVERIFY2(loadWindow(eq, theme, engine, window), "Main.qml failed to load");
+    QQuickItem *chain = findByName(window->contentItem(), QStringLiteral("chainButton"));
+    QQuickItem *bypass = findByName(window->contentItem(), QStringLiteral("bypassButton"));
+    QVERIFY2(chain && bypass, "chain/bypass buttons not found");
+    QVERIFY(!bypass->property("visible").toBool());
+
+    auto sceneRect = [](QQuickItem *it) {
+        return QRectF(it->mapToScene(QPointF(0, 0)), QSizeF(it->width(), it->height()));
+    };
+    auto click = [window](QQuickItem *it) {
+        const QPointF c = it->mapToScene(QPointF(it->width() / 2, it->height() / 2));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(int(c.x()), int(c.y())));
+        QTest::qWait(120);
+    };
+
+    click(chain);
+    QTRY_VERIFY_WITH_TIMEOUT(eq.chainOn() && !eq.chainBusy(), 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(bypass->property("visible").toBool(), 3000);
+    QTest::qWait(150); // let the layout settle
+
+    QVERIFY2(!sceneRect(chain).intersects(sceneRect(bypass)),
+             "bypass button overlaps the chain button");
+
+    // Chain-off must still be clickable with bypass shown.
+    click(chain);
+    QTRY_VERIFY_WITH_TIMEOUT(!eq.chainOn() && !eq.chainBusy(), 8000);
 }
 
 // The pickers must follow the model through the index, not through the label

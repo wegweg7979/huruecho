@@ -282,7 +282,7 @@ Window {
                         Rectangle {
                             id: chainButton
                             objectName: "chainButton"
-                            width: 98; height: 22; radius: 3
+                            Layout.preferredWidth: 98; Layout.preferredHeight: 22; radius: 3
                             color: echo.chainOn ? theme.accent : theme.lighterBackground
                             opacity: echo.chainBusy ? 0.6 : 1
                             Text { anchors.centerIn: parent
@@ -294,6 +294,7 @@ Window {
                         Text {
                             visible: echo.racked
                             objectName: "rackHint"
+                            Layout.preferredWidth: visible ? implicitWidth : 0
                             text: "slot " + (echo.rackSlot + 1) + " — in/out follow the chain (routing is set in hururack)"
                             font.family: theme.fontFamily; font.pixelSize: 10
                             color: theme.yellow
@@ -302,7 +303,7 @@ Window {
                             id: bypassButton
                             objectName: "bypassButton"
                             visible: echo.chainOn
-                            width: 104; height: 22; radius: 3
+                            Layout.preferredWidth: visible ? 104 : 0; Layout.preferredHeight: 22; radius: 3
                             color: echo.chainBypassed ? theme.yellow : theme.lighterBackground
                             opacity: echo.chainBusy ? 0.6 : 1
                             Text { anchors.centerIn: parent
