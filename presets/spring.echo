@@ -1,0 +1,11 @@
+mode = 12
+repeat_rate = 0.500
+intensity = 0.000
+bass = 0.500
+treble = 0.500
+echo_vol = 0.000
+reverb_vol = 0.800
+wow = 0.000
+drive = 0.200
+input = 0.0
+output = 0.0

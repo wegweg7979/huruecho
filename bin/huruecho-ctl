@@ -12,9 +12,9 @@
 #   huruecho-ctl retarget [--target NAME]
 #   huruecho-ctl status
 #
-# sink mode: all audio played to the "huruecho reverb" sink runs through the
-# reverb; preset edits from the window go through the shared state file, so
-# no restart is needed to drag a band or change a style.
+# sink mode: all audio played to the "huruecho tape echo" sink runs through
+# the tape echo; preset edits from the window go through the shared state
+# file, so no restart is needed to change a knob or the mode.
 #
 #
 # Input selection: "system" (the default) presents the huruecho.sink virtual

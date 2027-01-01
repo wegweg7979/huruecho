@@ -1,9 +1,9 @@
 build/
 *.so
-/huruverb
-/tools/verb_harness
-/tools/hv_host_check
+/huruecho
+/tools/echo_harness
+/tools/he_host_check
 *.o
 /tools/shared_lifecycle_check
-/tools/smooth_check
-/tools/hv_fs_check
+/tools/he_smooth_check
+/tools/he_fs_check

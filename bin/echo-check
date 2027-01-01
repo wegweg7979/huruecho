@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# C-side verification for huruecho.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+make -j"$(nproc)" >/dev/null
+echo "== harness (head delays, modes, intensity, tone, wow, drive, reverb, stability)"
+./tools/echo_harness
+./tools/he_fs_check
+
+echo "== parameter smoothing / click test"
+./tools/he_smooth_check
+
+echo "== presets parse and print-config"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+for p in presets/*.echo; do
+    ./huruecho --print-config --config "$p" >/dev/null
+    echo "ok  $p"
+done
+
+echo "== CLI overrides print-config"
+./huruecho --print-config --mode 3 --repeat-rate 0.8 --intensity 0.7 --bass 0.2 \
+    --treble 0.9 --echo 0.6 --reverb 0.4 --wow 0.5 --drive 0.7 --in -2 --out 1.5 \
+    > "$tmp/ov.txt"
+grep -q 'mode = 3' "$tmp/ov.txt" && grep -q 'repeat_rate = 0.800' "$tmp/ov.txt" \
+    && grep -q 'intensity = 0.700' "$tmp/ov.txt" && grep -q 'bass = 0.200' "$tmp/ov.txt" \
+    && grep -q 'treble = 0.900' "$tmp/ov.txt" && grep -q 'echo_vol = 0.600' "$tmp/ov.txt" \
+    && grep -q 'reverb_vol = 0.400' "$tmp/ov.txt" && grep -q 'wow = 0.500' "$tmp/ov.txt" \
+    && grep -q 'drive = 0.700' "$tmp/ov.txt" && grep -q 'input = -2.0' "$tmp/ov.txt" \
+    && grep -q 'output = 1.5' "$tmp/ov.txt" \
+    || { echo "FAIL: overrides missing"; cat "$tmp/ov.txt"; exit 1; }
+echo "ok  overrides appear in print-config"
+
+echo "== CLI --mode is a strict integer"
+if ./huruecho --print-config --mode 2x >/dev/null 2>&1; then
+    echo "FAIL: --mode 2x was accepted"; exit 1
+else
+    echo "ok  --mode 2x rejected"
+fi
+if ./huruecho --print-config --mode 13 >/dev/null 2>&1; then
+    echo "FAIL: --mode 13 was accepted"; exit 1
+else
+    echo "ok  --mode 13 rejected"
+fi
+
+echo "== CLI raw: echo tail after a short tone burst"
+python3 - "$tmp" <<'PY'
+import math, sys, array
+tmp = sys.argv[1]
+fs, n = 48000, 48000*2
+st = array.array('f', [0.0]*(2*n))
+x = [0.0]*n
+for i in range(4800):
+    x[i] = 0.3*math.sin(2*math.pi*1000*i/fs)
+st[0::2] = array.array('f', x); st[1::2] = array.array('f', x)
+open(tmp+'/in.raw','wb').write(st.tobytes())
+PY
+./huruecho --raw --rate 48000 --preset space_echo < "$tmp/in.raw" > "$tmp/out.raw"
+python3 - "$tmp" <<'PY'
+import sys, array, math
+tmp = sys.argv[1]
+a = array.array('f'); a.frombytes(open(tmp+'/out.raw','rb').read())
+L = a[0::2]
+def rms(seg):
+    s = sum(v*v for v in seg) / max(1, len(seg))
+    return 10*math.log10(s + 1e-30)
+early = rms(L[4800:9600]); mid = rms(L[24000:28800]); late = rms(L[72000:76800])
+print(f"ok  tail dB: 0.1-0.2s {early:.1f}, 0.5-0.6s {mid:.1f}, 1.5-1.6s {late:.1f}")
+assert early > mid > late, (early, mid, late)
+assert late > -100, late
+PY
+
+echo "== ffmpeg round-trip: wav in -> wav out"
+ffmpeg -v error -y -f f32le -ar 48000 -ac 2 -i "$tmp/in.raw" "$tmp/in.wav"
+./huruecho --preset surf "$tmp/in.wav" "$tmp/out.wav"
+ffprobe -v error -f wav -show_entries stream=sample_rate,channels,duration -of default=nw=1 "$tmp/out.wav" | sed 's/^/     /'
+python3 - "$tmp" <<'PY'
+import sys, subprocess, array, math
+tmp = sys.argv[1]
+out = subprocess.run(['ffmpeg','-v','error','-f','wav','-i',tmp+'/out.wav','-f','f32le','-'],capture_output=True).stdout
+a = array.array('f'); a.frombytes(out)
+assert len(a) > 48000
+peak = max(abs(v) for v in a)
+print(f"ok  rendered {len(a)//2} frames, peak {20*math.log10(peak+1e-12):.1f} dB")
+assert 0.01 < peak < 8.0
+PY
+
+echo "all CLI checks passed"
+
+echo "== LADSPA host wrapper (bit-identical, live edit, bypass, meters)"
+make -j"$(nproc)" huruecho.so tools/he_host_check >/dev/null
+./tools/he_host_check ./huruecho.so
+
+echo "== shared-file lifecycle (fresh, round-trip, short/corrupt backup)"
+./tools/shared_lifecycle_check
+
+echo "== PipeWire config against a private host (port map, controls)"
+bash bin/chain-check
+
+echo "== huruecho-ctl dry run"
+bash bin/ctl-check

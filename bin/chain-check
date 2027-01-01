@@ -16,7 +16,7 @@
 #   3. the chain node is created (huruecho.sink in the host's node list).
 #
 # The DSP, the shared-file handoff and the meters are proven separately by
-# tools/hv_host_check (bin/verb-check runs both).
+# tools/he_host_check (bin/echo-check runs both).
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
